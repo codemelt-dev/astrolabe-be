@@ -47,6 +47,8 @@ type stateTable struct {
 	upsertSQL  string // INSERT … unnest … ON CONFLICT DO UPDATE … WHERE last_modified_ledger <= EXCLUDED
 	deleteSQL  string // DELETE … USING unnest(keys)
 	archiveSQL string // UPDATE … SET archived = true FROM unnest(keys)
+	insertSQL  string // INSERT … unnest … ON CONFLICT DO NOTHING (archivable only)
+	missingSQL string // how many of unnest(keys) have no row (archivable only)
 }
 
 // stateTables in apply order.
@@ -108,6 +110,10 @@ func (t *stateTable) buildState() {
 	if t.archivable {
 		t.archiveSQL = fmt.Sprintf("UPDATE %s t SET archived = true FROM unnest(%s) AS k(%s) WHERE %s",
 			t.qualified(), strings.Join(keyCasts, ", "), strings.Join(keyNames, ", "), strings.Join(keyMatch, " AND "))
+		t.insertSQL = fmt.Sprintf("INSERT INTO %s (%s) SELECT * FROM unnest(%s) ON CONFLICT DO NOTHING",
+			t.qualified(), strings.Join(t.colNames, ", "), strings.Join(casts, ", "))
+		t.missingSQL = fmt.Sprintf("SELECT count(*) FROM unnest(%s) AS k(%s) WHERE NOT EXISTS (SELECT 1 FROM %s t WHERE %s)",
+			strings.Join(keyCasts, ", "), strings.Join(keyNames, ", "), t.qualified(), strings.Join(keyMatch, " AND "))
 	}
 }
 

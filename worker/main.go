@@ -62,6 +62,8 @@ func commands() []command {
 			setup: func(*flag.FlagSet) runFunc { return runGapcheck }},
 		{name: "bootstrap", summary: "load current state from a history-archive checkpoint and seed the cursor",
 			setup: setupBootstrap},
+		{name: "hot-archive", summary: "add the contract data and code evicted before the bootstrap, from a checkpoint's hot archive (--dry-run: only count)",
+			setup: setupHotArchive},
 		{name: "migrate", summary: "apply the embedded SQL migrations (--check: only list pending ones)",
 			setup: setupMigrate},
 		{name: "reindex", summary: "re-read a closed range and replace its ledger rows (--dry-run: only validate a source)",

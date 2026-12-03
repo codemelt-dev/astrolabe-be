@@ -63,7 +63,8 @@ A ledger that fails validation from one source is retried from the next. If ever
 | `watchdog` | galexie | restarts Galexie only if its upload is hung |
 | `ingest` | galexie | PostgreSQL pipeline, archiver, pruner, metrics |
 | `gapcheck` | galexie | weekly check that the archive has no missing ledgers |
-| `bootstrap` | galexie | loads the full current state from an SDF history-archive checkpoint and seeds the cursor (variants: `--force`, `--recreate-origin`, `--history-only --at`) |
+| `bootstrap` | galexie | loads the full current state from an SDF history-archive checkpoint (its live bucket list and its hot archive) and seeds the cursor (variants: `--force`, `--recreate-origin`, `--history-only --at`) |
+| `hot-archive [--dry-run]` | galexie | once, for a state loaded without the hot archive: adds the evicted contract data and code it lacks, while ingest runs |
 | `migrate [--check]` | galexie | PostgreSQL migrations |
 | `reindex --from --to [--source] [--dry-run]` | galexie | re-reads a closed range and replaces its ledger rows, or only validates it |
 | `smoke-archive` | galexie | S3 provider compatibility test |

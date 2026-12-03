@@ -35,7 +35,11 @@ const (
 	fixturePrevious   = 247423
 )
 
-var fixtureCounts = map[string]int64{"accounts": 2704, "trustlines": 49, "offers": 2, "contract_data": 2325, "contract_code": 41, "ttl": 2366}
+var fixtureCounts = map[string]int64{"accounts": 2704, "trustlines": 49, "offers": 2, "contract_data": 7267, "contract_code": 95, "ttl": 2366}
+
+// fixtureArchived is the part of fixtureCounts that comes from the hot
+// archive, loaded with archived = true.
+var fixtureArchived = map[string]int64{"contract_data": 4942, "contract_code": 54}
 
 var sdkDir = sync.OnceValues(func() (string, error) {
 	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/stellar/go-stellar-sdk").Output()
@@ -160,7 +164,8 @@ func TestBootstrapLoadsCheckpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	hdr := headerOf(t, arch, fixtureCheckpoint)
-	if res.Checkpoint != fixtureCheckpoint || res.Hash != hdr.Hash || !sameCounts(res.Entries, fixtureCounts) {
+	if res.Checkpoint != fixtureCheckpoint || res.Hash != hdr.Hash || !sameCounts(res.Entries, fixtureCounts) ||
+		!sameCounts(res.Archived, fixtureArchived) {
 		t.Fatalf("result %+v", res)
 	}
 	if res.Duration <= 0 || res.LoadDuration <= 0 {
@@ -309,10 +314,10 @@ func TestForceAtCursor(t *testing.T) {
 	if got := tableCounts(t, conn); !sameCounts(got, fixtureCounts) {
 		t.Fatalf("rows %v", got)
 	}
-	var bad int64
-	_ = conn.QueryRow(ctx, "SELECT (SELECT count(*) FROM explorer.trustlines WHERE balance < 0) + (SELECT count(*) FROM explorer.contract_data WHERE archived)").Scan(&bad)
-	if bad != 0 {
-		t.Fatalf("%d corrupt rows left", bad)
+	var negative, archived int64
+	_ = conn.QueryRow(ctx, "SELECT (SELECT count(*) FROM explorer.trustlines WHERE balance < 0), (SELECT count(*) FROM explorer.contract_data WHERE archived)").Scan(&negative, &archived)
+	if negative != 0 || archived != fixtureArchived["contract_data"] {
+		t.Fatalf("%d negative trustlines, %d archived contract data rows (want %d)", negative, archived, fixtureArchived["contract_data"])
 	}
 	after, _ := os.ReadFile(OriginFile(lakeDir))
 	if string(after) != string(before) {

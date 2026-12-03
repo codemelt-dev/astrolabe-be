@@ -236,13 +236,45 @@ func setupBootstrap(fs *flag.FlagSet) runFunc {
 			fmt.Fprintf(env.stdout, "state loaded from checkpoint %d (hash %x); the explorer cursor is at %d, ingest starts at %d\n",
 				res.Checkpoint, res.Hash, res.Checkpoint, res.Checkpoint+1)
 		}
-		fmt.Fprintf(env.stdout, "rows %v; load %s, total %s\n", res.Entries,
+		fmt.Fprintf(env.stdout, "rows %v, of which archived %v; load %s, total %s\n", res.Entries, res.Archived,
 			res.LoadDuration.Round(time.Millisecond), res.Duration.Round(time.Millisecond))
 		verb := "kept"
 		if res.OriginWritten {
 			verb = "written"
 		}
 		fmt.Fprintf(env.stdout, "%s %s: archive_origin %d\n", bootstrap.OriginFile(cfg.Lake.Dir), verb, res.Origin.ArchiveOrigin)
+		return nil
+	}
+}
+
+// setupHotArchive wires `worker hot-archive`, the one-off backfill of the
+// contract entries a bootstrap without the hot archive left out
+// (galexie/README.md, Worker commands). Ingest may keep running.
+func setupHotArchive(fs *flag.FlagSet) runFunc {
+	dryRun := fs.Bool("dry-run", false, "verify the hot archive and count the missing rows, write nothing")
+	return func(ctx context.Context, env runEnv) error {
+		cfg, log, err := loadConfig(env.configPath, env.stderr)
+		if err != nil {
+			return err
+		}
+		if err := requireDSN(cfg); err != nil {
+			return err
+		}
+		ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		res, err := bootstrap.HotArchive(ctx, bootstrap.Options{DSN: cfg.Postgres.DSN, Archives: cfg.Bootstrap.HistoryArchives, Log: log}, *dryRun)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(env.stdout, "hot archive of checkpoint %d (explorer cursor %d)\n", res.Checkpoint, res.Cursor)
+		for _, t := range []string{"contract_data", "contract_code"} {
+			fmt.Fprintf(env.stdout, "%s: %d entries, %d missing", t, res.Read[t], res.Missing[t])
+			if !*dryRun {
+				fmt.Fprintf(env.stdout, ", %d added", res.Added[t])
+			}
+			fmt.Fprintln(env.stdout)
+		}
+		fmt.Fprintf(env.stdout, "total %s\n", res.Duration.Round(time.Millisecond))
 		return nil
 	}
 }

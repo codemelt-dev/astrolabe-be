@@ -78,7 +78,7 @@ func TestCLIUsageAndVersion(t *testing.T) {
 
 // Every subcommand exists and takes --config.
 func TestCLISubcommands(t *testing.T) {
-	want := []string{"lake", "ingest", "galexie-start", "watchdog", "gapcheck", "bootstrap", "migrate",
+	want := []string{"lake", "ingest", "galexie-start", "watchdog", "gapcheck", "bootstrap", "hot-archive", "migrate",
 		"reindex", "dev-feed", "smoke-archive", "archive-backfill", "clickhouse-migrate", "clickhouse-init", "clickhouse-ingest", "clickhouse-backfill",
 		"clickhouse-daily-stats", "clickhouse-activity-roles", "clickhouse-check", "state-copy"}
 	var got []string
@@ -91,6 +91,7 @@ func TestCLISubcommands(t *testing.T) {
 	args := map[string][]string{
 		"galexie-start":             {"--out", "/run/x.env"},
 		"bootstrap":                 {"--history-only", "--at", "100"},
+		"hot-archive":               {"--dry-run"},
 		"reindex":                   {"--from", "2", "--to", "3", "--source", "archive", "--dry-run"},
 		"dev-feed":                  {"--start", "5", "--end", "9", "--speed", "2"},
 		"smoke-archive":             {"--bucket", "scratch", "--delete-probe-only"},

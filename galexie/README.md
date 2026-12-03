@@ -151,13 +151,21 @@ One binary, installed twice so that an ingest deploy never touches the lake: `wo
 | `worker bootstrap` | `lab galexie`, once | loads the full state from the latest history-archive checkpoint and seeds the cursor there |
 | `worker bootstrap --force` | operator | state repair; the cursor only moves forward |
 | `worker bootstrap --recreate-origin` | `lab galexie` or operator | recreates a lost `bootstrap.json` from PostgreSQL |
+| `worker hot-archive [--dry-run]` | operator, once | adds the contract data and code that were already evicted when the state was loaded without the hot archive; `--dry-run` only verifies and counts |
 | `worker migrate [--check]` | `lab galexie`, deploy script | embedded SQL migrations, as `explorer_owner` |
 | `worker reindex --from A --to B [--source lake\|archive\|aws] [--dry-run]` | operator | re-reads a closed range and replaces its ledger rows; `--dry-run` only validates |
 | `worker dev-feed --start A [--end B] [--speed X]` | development | behaves like Galexie, copying from the AWS public lake |
 | `worker smoke-archive --bucket <name>` | operator | provider compatibility test |
 | `worker version` | | prints the build version |
 
-**Bootstrap.** The current state cannot be derived from a few ledgers, so the first run loads it from SDF's history archives at the latest checkpoint: on pubnet about 57 million entries in about 25 minutes, peaking at about 11 GB of memory. The cursor is set to that checkpoint and the archive's origin is recorded in `bootstrap.json`. From then on every ledger is applied incrementally.
+**Bootstrap.** The current state cannot be derived from a few ledgers, so the first run loads it from SDF's history archives at the latest checkpoint: on pubnet about 57 million entries in about 25 minutes, peaking at about 11 GB of memory. It reads both of the checkpoint's bucket lists: the live one, and the hot archive, which holds the persistent contract data and the contract code the network has evicted. Evicted entries still exist (a SAC balance in the hot archive still belongs to its holder and can be restored), so they are loaded with `archived = true`, as ingest marks an eviction it applies. The cursor is set to that checkpoint and the archive's origin is recorded in `bootstrap.json`. From then on every ledger is applied incrementally.
+
+**Hot archive backfill.** Bootstraps before the hot archive was read left out every entry that was already evicted at that checkpoint, among them the balances of contract holders of classic assets (on KALE, about 3,200 holders and 3.6 million KALE). `worker hot-archive` adds them once: it reads the hot archive of the newest checkpoint at or below the explorer cursor and inserts, with `archived = true`, only the keys the tables lack. Ingest keeps running: each batch commits alone, and a key ingest writes meanwhile keeps its row. It reads the archive twice, first to verify every bucket and count, then to write, so a failed read writes nothing. Running it again adds nothing.
+
+```sh
+runuser -u stellar -- /usr/local/bin/worker hot-archive --dry-run   # verifies, counts the missing rows, writes nothing
+runuser -u stellar -- /usr/local/bin/worker hot-archive             # adds them; the next state copy brings them to ClickHouse
+```
 
 ## Setup with `lab galexie`
 

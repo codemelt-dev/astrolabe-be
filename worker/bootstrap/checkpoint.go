@@ -77,8 +77,10 @@ type StateResult struct {
 	HistoryLedgers int
 	// HistorySource is where those ledgers were read.
 	HistorySource string
-	// Entries are the rows loaded per state table.
-	Entries map[string]int64
+	// Entries are the rows loaded per state table; Archived the part of
+	// them that came from the hot archive (contract data and code the
+	// network had evicted), loaded with archived = true.
+	Entries, Archived map[string]int64
 	// Duration is the whole run; LoadDuration the state load alone.
 	Duration, LoadDuration time.Duration
 	// Origin is state/bootstrap.json; OriginWritten tells whether this run
@@ -287,10 +289,13 @@ func readValidated(ctx context.Context, src sequencer.Source, seq uint32) (sep54
 	return h, err
 }
 
-// checkpoint is an opened, verified checkpoint.
+// checkpoint is an opened, verified checkpoint: its live bucket list's
+// reader, and the archive and ledger its hot archive is streamed from.
 type checkpoint struct {
 	header xdr.LedgerHeaderHistoryEntry
 	reader *ingest.CheckpointChangeReader
+	arch   historyarchive.ArchiveInterface
+	seq    uint32
 }
 
 // openCheckpoint fetches checkpoint c's header, checks its self-hash, opens
@@ -323,12 +328,12 @@ func openCheckpoint(ctx context.Context, arch historyarchive.ArchiveInterface, c
 		return checkpoint{}, fmt.Errorf("checkpoint %d: %w", c, err)
 	}
 	log.Info("checkpoint verified", "checkpoint", c, "hash", hashHex(hdr.Hash), "protocol", hdr.Header.LedgerVersion)
-	return checkpoint{header: hdr, reader: reader}, nil
+	return checkpoint{header: hdr, reader: reader, arch: arch, seq: c}, nil
 }
 
 // load runs the state load transaction: truncate the state tables, COPY
-// every checkpoint entry, record the checkpoint, and run cursor (seed or
-// move the cursor) before COMMIT.
+// every entry of the live bucket list, add the hot archive's, record the
+// checkpoint, and run cursor (seed or move the cursor) before COMMIT.
 func load(ctx context.Context, conn *pgx.Conn, cp checkpoint, o Options, res *StateResult, cursor func(pgx.Tx) error) error {
 	start := time.Now()
 	tx, err := conn.Begin(ctx)
@@ -366,10 +371,18 @@ func load(ctx context.Context, conn *pgx.Conn, cp checkpoint, o Options, res *St
 	if err := loader.Flush(ctx); err != nil {
 		return err
 	}
+	hot := explorer.NewHotArchiveWriter(tx, o.Passphrase, false)
+	if err := streamHotArchive(ctx, cp.arch, cp.seq, hot, o); err != nil {
+		return err
+	}
 	if err := cursor(tx); err != nil {
 		return err
 	}
 	res.Entries = loader.Counts()
+	_, res.Archived = hot.Counts()
+	for t, n := range res.Archived {
+		res.Entries[t] += n
+	}
 	res.LoadDuration = time.Since(start)
 	if err := explorer.WriteStateCheckpoint(ctx, tx, explorer.StateCheckpoint{
 		Checkpoint: res.Checkpoint, Hash: res.Hash, LoadSeconds: res.LoadDuration.Seconds(), Entries: res.Entries,
@@ -379,8 +392,32 @@ func load(ctx context.Context, conn *pgx.Conn, cp checkpoint, o Options, res *St
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit the state load: %w", err)
 	}
-	o.Log.Info("state loaded", "checkpoint", res.Checkpoint, "entries_read", n, "rows", res.Entries, "duration", res.LoadDuration.Round(time.Millisecond))
+	o.Log.Info("state loaded", "checkpoint", res.Checkpoint, "entries_read", n, "rows", res.Entries, "archived", res.Archived,
+		"duration", res.LoadDuration.Round(time.Millisecond))
 	return nil
+}
+
+// streamHotArchive adds checkpoint c's hot archive through w. The SDK
+// checks each bucket's hash only after yielding the bucket's entries, so on
+// an error everything w wrote must be discarded: the state load writes in
+// its transaction, HotArchive verifies in a dry pass before it writes.
+func streamHotArchive(ctx context.Context, arch historyarchive.ArchiveInterface, c uint32, w *explorer.HotArchiveWriter, o Options) error {
+	var n int64
+	lastLog := time.Now()
+	for e, err := range ingest.NewHotArchiveIterator(ctx, arch, c) {
+		if err != nil {
+			return fmt.Errorf("read checkpoint %d's hot archive: %w", c, err)
+		}
+		if err := w.Add(ctx, e); err != nil {
+			return err
+		}
+		n++
+		if time.Since(lastLog) >= o.ProgressEvery {
+			lastLog = time.Now()
+			o.Log.Info("reading the hot archive", "checkpoint", c, "entries_read", n)
+		}
+	}
+	return w.Flush(ctx)
 }
 
 // finish writes bootstrap.json if absent.
