@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"stellar-explorer/worker/explorer"
+	"stellar-explorer/worker/sep54"
 )
 
 // HotArchiveResult describes a run of HotArchive.
@@ -20,7 +21,10 @@ type HotArchiveResult struct {
 	// table lacked when they were verified, Added the rows inserted (none
 	// with DryRun).
 	Read, Missing, Added map[string]int64
-	Duration             time.Duration
+	// Dropped are added rows deleted again: the network removed their
+	// entries after the checkpoint (restored, then deleted).
+	Dropped  map[string]int64
+	Duration time.Duration
 }
 
 // HotArchive adds the contract data and code that were already evicted when
@@ -30,7 +34,8 @@ type HotArchiveResult struct {
 // tables lack, with archived = true. Ingest may run meanwhile: each batch
 // commits alone, and a key ingest writes keeps its row. The archive is read
 // twice: once to verify every bucket and count, then (unless dryRun) to
-// write.
+// write. After writing it replays the ledgers after the checkpoint, so an
+// entry the network restored and deleted meanwhile doesn't come back.
 func HotArchive(ctx context.Context, o Options, dryRun bool) (HotArchiveResult, error) {
 	o = o.withDefaults()
 	start := time.Now()
@@ -79,13 +84,21 @@ func HotArchive(ctx context.Context, o Options, dryRun bool) (HotArchiveResult, 
 		res.Duration = time.Since(start)
 		return res, nil
 	}
+	if p > c {
+		if _, _, err := pickSource(ctx, o.Sources, c+1, p, o.Log); err != nil {
+			return res, fmt.Errorf("the ledgers after checkpoint %d are needed to drop entries removed since: %w", c, err)
+		}
+	}
 	w := explorer.NewHotArchiveWriter(conn, o.Passphrase, false)
 	if err := streamHotArchive(ctx, arch, c, w, o); err != nil {
 		return res, err
 	}
 	_, res.Added = w.Counts()
+	if res.Dropped, err = dropRemovedSince(ctx, conn, o, c); err != nil {
+		return res, fmt.Errorf("rows added from checkpoint %d, but replaying the ledgers after it failed, so entries removed since may be back: %w", c, err)
+	}
 	res.Duration = time.Since(start)
-	o.Log.Info("hot archive added", "checkpoint", c, "added", res.Added, "duration", res.Duration.Round(time.Millisecond))
+	o.Log.Info("hot archive added", "checkpoint", c, "added", res.Added, "dropped", res.Dropped, "duration", res.Duration.Round(time.Millisecond))
 	return res, nil
 }
 
@@ -107,4 +120,38 @@ func samePipelineHash(ctx context.Context, conn *pgx.Conn, sc explorer.StateChec
 		return fmt.Errorf("checkpoint %d has hash %x, the explorer pipeline holds %x: the archive and the pipeline disagree", c, hash, ours)
 	}
 	return nil
+}
+
+// dropRemovedSince replays the ledgers after checkpoint c up to the explorer
+// cursor and deletes the added rows whose entries the network removed in
+// them. Ledgers ingest applies after this find those rows and handle them as
+// usual.
+func dropRemovedSince(ctx context.Context, conn *pgx.Conn, o Options, c uint32) (map[string]int64, error) {
+	dropped := map[string]int64{}
+	p, _, err := explorer.ReadCursor(ctx, conn, explorer.Pipeline)
+	if err != nil || p <= c {
+		return dropped, err
+	}
+	src, _, err := pickSource(ctx, o.Sources, c+1, p, o.Log)
+	if err != nil {
+		return nil, err
+	}
+	for seq := c + 1; seq <= p; seq++ {
+		obj, err := src.GetLedger(ctx, seq)
+		if err != nil {
+			return nil, fmt.Errorf("ledger %d from %s: %w", seq, src.Name(), err)
+		}
+		lcm, _, err := sep54.DecodeLedger(seq, obj.Body)
+		if err != nil {
+			return nil, err
+		}
+		n, err := explorer.DropRemoved(ctx, conn, o.Passphrase, c, lcm)
+		if err != nil {
+			return nil, err
+		}
+		for t, v := range n {
+			dropped[t] += v
+		}
+	}
+	return dropped, nil
 }

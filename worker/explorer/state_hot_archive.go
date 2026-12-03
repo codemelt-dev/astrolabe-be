@@ -94,3 +94,31 @@ func (w *HotArchiveWriter) Counts() (read, added map[string]int64) {
 	}
 	return read, added
 }
+
+// DropRemoved deletes the rows whose keys ledger lcm removes from the network
+// while they are still archived and last modified at or before checkpoint.
+// Those are entries the checkpoint's hot archive held that were restored and
+// deleted after it: ingest's removal found no row yet, and a HotArchiveWriter
+// working from that checkpoint brought them back.
+func DropRemoved(ctx context.Context, q querier, passphrase string, checkpoint uint32, lcm xdr.LedgerCloseMeta) (map[string]int64, error) {
+	changes, err := stateChangesOf(passphrase, lcm)
+	if err != nil {
+		return nil, fmt.Errorf("ledger %d: %w", lcm.LedgerSequence(), err)
+	}
+	removed := map[*stateTable][]StateChange{}
+	for _, c := range changes {
+		if c.op == opRemove && c.table.archivable {
+			removed[c.table] = append(removed[c.table], c)
+		}
+	}
+	dropped := map[string]int64{}
+	for t, cs := range removed {
+		args := append(columnArrays(len(t.keyIdx), cs, func(c StateChange) []any { return c.key }), int64(checkpoint))
+		tag, err := q.Exec(ctx, t.staleSQL, args...)
+		if err != nil {
+			return nil, fmt.Errorf("drop removed %s rows: %w", t.name, err)
+		}
+		dropped[t.name] += tag.RowsAffected()
+	}
+	return dropped, nil
+}

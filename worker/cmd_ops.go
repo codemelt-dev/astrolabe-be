@@ -262,7 +262,12 @@ func setupHotArchive(fs *flag.FlagSet) runFunc {
 		}
 		ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
-		res, err := bootstrap.HotArchive(ctx, bootstrap.Options{DSN: cfg.Postgres.DSN, Archives: cfg.Bootstrap.HistoryArchives, Log: log}, *dryRun)
+		srcs, err := ingest.OpenSources(cfg)
+		if err != nil {
+			return err
+		}
+		res, err := bootstrap.HotArchive(ctx, bootstrap.Options{DSN: cfg.Postgres.DSN, Archives: cfg.Bootstrap.HistoryArchives,
+			Sources: srcs.InOrder(), Log: log}, *dryRun)
 		if err != nil {
 			return err
 		}
@@ -270,7 +275,7 @@ func setupHotArchive(fs *flag.FlagSet) runFunc {
 		for _, t := range []string{"contract_data", "contract_code"} {
 			fmt.Fprintf(env.stdout, "%s: %d entries, %d missing", t, res.Read[t], res.Missing[t])
 			if !*dryRun {
-				fmt.Fprintf(env.stdout, ", %d added", res.Added[t])
+				fmt.Fprintf(env.stdout, ", %d added, %d dropped again", res.Added[t], res.Dropped[t])
 			}
 			fmt.Fprintln(env.stdout)
 		}

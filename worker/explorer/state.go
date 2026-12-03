@@ -49,6 +49,7 @@ type stateTable struct {
 	archiveSQL string // UPDATE … SET archived = true FROM unnest(keys)
 	insertSQL  string // INSERT … unnest … ON CONFLICT DO NOTHING (archivable only)
 	missingSQL string // how many of unnest(keys) have no row (archivable only)
+	staleSQL   string // DELETE … USING unnest(keys) of archived rows last modified at or before a ledger (archivable only)
 }
 
 // stateTables in apply order.
@@ -114,6 +115,8 @@ func (t *stateTable) buildState() {
 			t.qualified(), strings.Join(t.colNames, ", "), strings.Join(casts, ", "))
 		t.missingSQL = fmt.Sprintf("SELECT count(*) FROM unnest(%s) AS k(%s) WHERE NOT EXISTS (SELECT 1 FROM %s t WHERE %s)",
 			strings.Join(keyCasts, ", "), strings.Join(keyNames, ", "), t.qualified(), strings.Join(keyMatch, " AND "))
+		t.staleSQL = fmt.Sprintf("DELETE FROM %s t USING unnest(%s) AS k(%s) WHERE %s AND t.archived AND t.last_modified_ledger <= $%d",
+			t.qualified(), strings.Join(keyCasts, ", "), strings.Join(keyNames, ", "), strings.Join(keyMatch, " AND "), len(t.keyIdx)+1)
 	}
 }
 
