@@ -8,10 +8,10 @@ Grafana runs on the psql host and visualises the metrics collected by the psql h
 |---|---|
 | **Stellar explorer: pipeline** ([`pipeline.json`](pipeline.json)) | the galexie host: network tip, ingest cursor and the lag of Galexie, the lake, ingest and the archive; ledgers per second; ledger latency and PostgreSQL commit time; lake write and fsync times; disk use; Galexie and watchdog restarts; pipeline alerts; scrape targets |
 | **Stellar explorer: database and API** ([`psql.json`](psql.json)) | the psql host: requests by status, response times and rate-limited requests (Caddy); connection pool and timeouts (PostgREST); database size, connections, transactions, cache hit ratio, WAL archiving and time since the last full backup (PostgreSQL, pgBackRest); CPU, memory, disk and network |
-| **Stellar explorer: indexer reads** ([`explorer.json`](explorer.json)), when `explorer_hostname` is set ([`psql/README.md`](../psql/README.md#monitoring)) | who answered the explorer's reads over the selected range (7 days by default): our index, not found, another source (Horizon or Stellar RPC) or nobody; for contract pages and for every read, per hour and by read. The explorer counts its reads itself, the same outcomes it logs ([request accounting](https://github.com/codemelt-dev/stellarExplorer#request-accounting)) |
+| **Stellar explorer: indexer reads** ([`explorer.json`](explorer.json)); its data needs `explorer_hostname` ([`psql/README.md`](../psql/README.md#monitoring)) | who answered the explorer's reads over the selected range (7 days by default): our index, not found, another source (Horizon or Stellar RPC) or nobody; for contract pages and for every read, per hour and by read. The explorer counts its reads itself, the same outcomes it logs ([request accounting](https://github.com/codemelt-dev/stellarExplorer#request-accounting)) |
 | **Stellar explorer: ClickHouse** ([`clickhouse.json`](clickhouse.json)), when the clickhouse host is present | the ClickHouse pipeline's cursor, lag and throughput; ClickHouse queries, memory, parts and disk (Prometheus); transactions, fees and token transfers per hour, operations by type, the most transferred tokens and the busiest contracts (SQL on ClickHouse) |
 
-The panels only use metric names exported by the worker, the exporters, PostgREST and Caddy, the same ones the alert rules in `galexie/deploy/alerts.yml` and `psql/files/alerts.yml` use. A panel showing *No data* usually means its scrape target is down (see the *Scrape targets up* panel).
+The panels only use metric names exported by the worker, the exporters, PostgREST, Caddy and the explorer (`/api/metrics`). All but the explorer's are the ones the alert rules in `galexie/deploy/alerts.yml` and `psql/files/alerts.yml` use. A panel showing *No data* usually means its scrape target is down (see the *Scrape targets up* panel).
 
 ## Setup
 
@@ -69,7 +69,7 @@ Viewer accounts (not the admin login) should be used for people who only look at
 | `grafana-public.conf` | `/etc/systemd/system/grafana-server.service.d/20-public.conf`, only with a public hostname |
 | `datasources.yaml` | `/etc/grafana/provisioning/datasources/stellar-explorer.yaml` |
 | `dashboards.yaml` | `/etc/grafana/provisioning/dashboards/stellar-explorer.yaml` |
-| `pipeline.json`, `psql.json` | `/etc/grafana/dashboards/stellar-explorer/` |
+| `pipeline.json`, `psql.json`, `explorer.json` | `/etc/grafana/dashboards/stellar-explorer/` |
 | `clickhouse-datasource.yaml` | `/etc/grafana/provisioning/datasources/stellar-clickhouse.yaml`, with the clickhouse host |
 | `clickhouse.json` | `/etc/grafana/dashboards/stellar-explorer/`, with the clickhouse host |
 | `files.go` | not installed: embeds this folder into `lab` |

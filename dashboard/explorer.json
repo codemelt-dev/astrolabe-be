@@ -25,7 +25,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "**What this shows.** Every time the explorer ([astrostellar.xyz](https://astrostellar.xyz)) reads data for a page on mainnet, it records who answered. The explorer counts these reads itself, and Prometheus collects the counts every minute. Each panel adds them up over the time range at the top right (7 days by default).\n\n**Outcomes**\n\n- **index**: our index had the data, and the page showed it.\n- **not found**: our index answered that nothing exists at that address or id, and no other source had it either. For example, an asset page asks whether its asset has a contract, and most classic assets have none.\n- **other source**: our index didn't have the data, or failed, and the old source (Horizon or Stellar RPC) answered. This is the only case where a page shows data that isn't from our index.\n- **failed**: our index failed and nothing else answered. The page says the data is unavailable.\n\n**Contract pages** are the reads of `/contract/…`: the contract itself, its storage, creation, interface, latest calls, events, older events and the Wasm download. **Every read** adds the other pages: an asset page looking for its asset's contract (`asset contract`), a token named on another page (`token`), and all other reads (`other`).\n\nA page served again from the explorer's cache makes no read, so these counts are lower than page views. The counters restart at zero when the explorer restarts, and the totals take that into account. The same reads are also logged on the explorer's server, one line each (see the explorer's README, *Request accounting*)."
+        "content": "**What this shows.** Every time the explorer ([astrostellar.xyz](https://astrostellar.xyz)) reads data for a page on mainnet, it records who answered. The explorer counts these reads itself, and Prometheus collects the counts every minute. Each panel adds them up over the time range at the top right (7 days by default).\n\n**Outcomes**\n\n- **index**: our index had the data, and the page showed it.\n- **not found**: our index answered that nothing exists at that address or id, and no other source answered either. For example, an asset page asks whether its asset has a contract, and most classic assets have none.\n- **other source**: our index didn't have the data, or failed, and the old source (Horizon or Stellar RPC) answered. This is the only case where a page shows data that isn't from our index.\n- **failed**: our index failed and nothing else answered. The page says the data is unavailable.\n\n**Contract pages** are the reads of `/contract/…`: the contract itself, its storage, creation, interface, latest calls, events, older events and the Wasm download. A transaction page reading a contract's interface to name a call's arguments counts here too, and a Soroban token's holders on its contract page count as `token`. On mainnet the explorer has no other source for contract data, so a contract page read ends in index, not found or failed. **Every read** adds the other pages: an asset page looking for its asset's contract (`asset contract`), a token named on another page (`token`), and all other reads (`other`).\n\nA page served again from the explorer's cache makes no read, so these counts are lower than page views. The counters restart at zero when the explorer restarts, and the totals take that into account. The same reads are also logged on the explorer's server, one line each (see the explorer's README, *Request accounting*)."
       }
     },
     {
@@ -95,7 +95,7 @@
     {
       "type": "stat",
       "title": "Not found",
-      "description": "Contract page reads that our index answered that nothing exists at that address or id, and no other source had it either. Over the selected time range.",
+      "description": "Contract page reads where our index answered that nothing exists at that address or id. Over the selected time range.",
       "gridPos": {
         "x": 6,
         "y": 11,
@@ -493,7 +493,7 @@
     {
       "type": "stat",
       "title": "Not found",
-      "description": "Reads that our index answered that nothing exists at that address or id, and no other source had it either. Over the selected time range.",
+      "description": "Reads where our index answered that nothing exists at that address or id, and no other source answered either. Over the selected time range.",
       "gridPos": {
         "x": 6,
         "y": 25,
