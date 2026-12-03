@@ -248,6 +248,7 @@ A drill host must never run `backup`, `stanza-*` or `archive-push`.
 Enabled with `monitoring_enabled = "yes"` in `/etc/stellar/lab-psql.toml`; `lab psql` then asks for the SMTP account, the paging address and the dead-man's-switch URL.
 
 - **Rules:** [`files/alerts.yml`](files/alerts.yml) for this host and the monitoring itself, the galexie host's [`alerts.yml`](../galexie/deploy/alerts.yml), and, with the clickhouse host, [`clickhouse/files/alerts.yml`](../clickhouse/files/alerts.yml).
+- **The explorer:** with `explorer_hostname` set (for example `www.astrostellar.xyz`), Prometheus also scrapes the explorer's `/api/metrics` through its public address every minute ([`files/explorer-scrape.yml`](files/explorer-scrape.yml)): the explorer's own count of its indexer reads, by read and outcome, which Grafana shows ([`dashboard/explorer.json`](../dashboard/explorer.json)). `none` (the default) removes the job.
 - **Routing:** `severity: page` alerts go to the paging address (repeated hourly), everything else to the operations address.
 - **Dead-man's switch:** an always-firing `Watchdog` alert is sent every minute to an external heartbeat service, which alerts when it stops arriving (host, Prometheus or Alertmanager down).
 - **Access:** everything listens on loopback; use an SSH tunnel (`ssh -L 9090:127.0.0.1:9090 -L 9093:127.0.0.1:9093 -L 3002:127.0.0.1:3002 root@<psql host>`).
@@ -293,7 +294,7 @@ Build `bin/` with `make dist` ([root README](../README.md#building)), copy it to
 | 12 | `jobs` | with the `clickhouse` step: the worker, [`files/worker.toml`](files/worker.toml), the daily [state-copy timer](files/stellar-state-copy.timer) | last copy's age and result |
 | 13 | `grafana` | optional, via `lab grafana` ([`dashboard/README.md`](../dashboard/README.md)) | data sources answer |
 
-**Settings** (`/etc/stellar/lab-psql.toml`, asked once): `private_ip` (example `10.0.1.2`), `galexie_ip` (`10.0.0.2`), the private interface and optional VLAN, `admin_ips`, `api_hostname`, `cors_origins`, `ops_email`, the backup bucket's endpoint, region and name, and optionally `grafana_hostname`, `clickhouse_hostname`, `clickhouse_ip`, `monitoring_enabled` and the SMTP settings.
+**Settings** (`/etc/stellar/lab-psql.toml`, asked once): `private_ip` (example `10.0.1.2`), `galexie_ip` (`10.0.0.2`), the private interface and optional VLAN, `admin_ips`, `api_hostname`, `cors_origins`, `ops_email`, the backup bucket's endpoint, region and name, and optionally `grafana_hostname`, `clickhouse_hostname`, `clickhouse_ip`, `monitoring_enabled`, the SMTP settings and `explorer_hostname`.
 
 **Secrets** (`/etc/stellar/secrets/`, root only, never shown or logged):
 

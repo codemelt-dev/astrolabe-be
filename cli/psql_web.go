@@ -183,11 +183,13 @@ func caddyHealth(e *env) result {
 const (
 	promDir = "/usr/local/lib/prometheus/prometheus-3.15.0.linux-amd64"
 	amDir   = "/usr/local/lib/alertmanager/alertmanager-0.34.1.linux-amd64"
+	// The explorer's scrape job, while explorer_hostname is set.
+	explorerScrape = "/etc/prometheus/scrape.d/explorer.yml"
 )
 
 func monitoringPart(e *env) part {
 	am, root := "root:alertmanager", "root:root"
-	return part{
+	p := part{
 		pkgs:  []string{"prometheus-node-exporter", "prometheus-postgres-exporter"},
 		users: []string{"prometheus", "alertmanager"},
 		dirs:  []dir{{"/var/lib/prometheus/metrics2", 0o750, "prometheus:prometheus"}, {"/var/lib/alertmanager", 0o750, "alertmanager:alertmanager"}},
@@ -218,22 +220,35 @@ func monitoringPart(e *env) part {
 			{unit: "prometheus-node-exporter.service", files: []string{"/etc/default/prometheus-node-exporter"}},
 			{unit: "prometheus-postgres-exporter.service", files: []string{"/etc/default/prometheus-postgres-exporter"}},
 			{unit: "prometheus.service", files: []string{"/etc/systemd/system/prometheus.service", "/usr/local/bin/prometheus"}},
-			{unit: "prometheus.service", reload: true, files: []string{"/etc/prometheus", "/etc/prometheus/rules"}},
+			{unit: "prometheus.service", reload: true, files: []string{"/etc/prometheus", "/etc/prometheus/rules", "/etc/prometheus/scrape.d"}},
 			{unit: "alertmanager.service", files: []string{"/etc/systemd/system/alertmanager.service", "/usr/local/bin/alertmanager"}},
 			{unit: "alertmanager.service", reload: true, files: []string{"/etc/alertmanager"}},
 		},
 	}
+	if explorerOn(e.set) {
+		p.files = append(p.files, file{explorerScrape, e.set.render(e.asset("files/explorer-scrape.yml")), 0o644, root})
+	}
+	return p
 }
 
 func monitoringCheck(e *env) result {
 	if !monitoring(e.set) {
 		return ok("off (monitoring_enabled = no)")
 	}
+	if !explorerOn(e.set) && exists(explorerScrape) {
+		return change("remove %s (explorer_hostname = none)", explorerScrape)
+	}
 	return monitoringPart(e).check("exporters, Prometheus 3.15.0, Alertmanager 0.34.1")
 }
 
 func monitoringApply(e *env) error {
 	p := monitoringPart(e)
+	if !explorerOn(e.set) && exists(explorerScrape) {
+		if err := os.Remove(explorerScrape); err != nil {
+			return err
+		}
+		e.note("removed %s", explorerScrape)
+	}
 	_, err := e.place(p.files[:2]...) // the packages start the exporters with these
 	if err == nil {
 		err = e.systemUser("alertmanager", "/var/lib/alertmanager")

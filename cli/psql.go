@@ -50,10 +50,13 @@ var psqlSettings = []setting{
 	{key: "smtp_password", title: "SMTP password", secret: true, when: monitoring, steps: onMonitor},
 	{key: "page_email", title: "E-mail for paging alerts", example: "oncall@example.com", when: monitoring, steps: onMonitor},
 	{key: "deadman_url", title: "Dead-man's switch ping URL", secret: true, when: monitoring, steps: onMonitor},
+	{key: "explorer_hostname", title: "The explorer's public hostname, whose /api/metrics Prometheus scrapes (its indexer reads), or none", example: "explorer.example.com", def: "none", when: monitoring, steps: onMonitor,
+		valid: matching(`none|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+`, "a DNS name in lower case, or none")},
 }
 
 func hasVLAN(s settings) bool    { return s["vlan_id"] != "none" }
 func monitoring(s settings) bool { return s["monitoring_enabled"] == "yes" }
+func explorerOn(s settings) bool { return s["explorer_hostname"] != "none" }
 
 // psqlSteps is the step table, in order.
 func psqlSteps() []step {
